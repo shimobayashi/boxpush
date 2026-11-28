@@ -26,13 +26,41 @@
         <button id="reset-button" type="button" aria-label="最初からやり直す">↺</button>
         <button id="menu-button" type="button" aria-label="面を選ぶ">☰</button>
       </header>
+      <div id="chapter-status">
+        <span id="chapter-label"></span>
+        <progress id="chapter-progress" max="6" value="0" aria-label="この章のクリア数"></progress>
+        <span id="record-label"></span>
+      </div>
       <canvas id="board"></canvas>
+      <div id="celebration" role="status" hidden>
+        <strong id="celebration-title"></strong>
+        <span id="celebration-detail"></span>
+      </div>
       <p id="level-text"></p>
     </div>
 
     <div id="level-select" hidden>
       <h2>面をえらぶ</h2>
       <div id="level-grid"></div>
+      <fieldset id="appearance-controls">
+        <legend>見た目と演出</legend>
+        <label for="box-color">箱の色</label>
+        <select id="box-color">
+          <option value="cyan">水色</option>
+          <option value="mint">ミント · 6面クリアで解放</option>
+        </select>
+        <label for="confetti-style">紙吹雪</label>
+        <select id="confetti-style">
+          <option value="paper">紙</option>
+          <option value="stars">星 · 12面クリアで解放</option>
+        </select>
+        <label for="finale-style">フィナーレ</label>
+        <select id="finale-style">
+          <option value="rings">光の輪</option>
+          <option value="fireworks">花火 · 18面クリアで解放</option>
+        </select>
+        <p>解放した演出は、やり直しても残ります。</p>
+      </fieldset>
       <button class="close" type="button">とじる</button>
     </div>
 
