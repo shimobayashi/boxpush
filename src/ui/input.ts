@@ -157,10 +157,13 @@ export class Input {
   }
 
   private onKeyDown = (event: KeyboardEvent): void => {
+    // 面選択を開いた直後でも、入力欄のキーを盤面へ渡さない。
+    const target = event.target as Element | null
+    if (target?.closest?.('select, input, textarea, [contenteditable]')) return
     const direction = KEYS[event.key.toLowerCase()]
     if (!direction) return
-    event.preventDefault()
     if (!this.accepting) return
+    event.preventDefault()
 
     if (event.repeat) {
       if (this.keyHalted) return
