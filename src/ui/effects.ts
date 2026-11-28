@@ -22,6 +22,7 @@ export type Particle = {
   streak?: boolean
   /** 紙が空気を受けて左右に揺れる位相。真下に落ちるだけだと単調なため */
   wobble?: number
+  star?: boolean
 }
 
 const FIT_COLORS = ['#ffd166', '#ffe9a8', '#ffffff', '#4dd8ff']
@@ -37,6 +38,7 @@ type Ripple = {
   born: number
   color: string
   width: number
+  sides?: number
 }
 
 export class Effects {
@@ -52,6 +54,25 @@ export class Effects {
 
   get shakeAmount(): number {
     return this.shake
+  }
+
+  milestone(width: number, height: number, cell: number, chapter: number): void {
+    const colors = ['116, 255, 196', '193, 157, 255', '255, 209, 102']
+    for (let i = 0; i < 3; i++) {
+      this.ripples.push({
+        x: width / 2, y: height / 2,
+        radius: cell * (0.5 + i * 0.7), speed: cell * (5 + i * 2),
+        life: 1.5, born: 1.5, color: colors[chapter - 1] ?? colors[2]!,
+        width: Math.max(2, cell * 0.045),
+        sides: chapter === 1 ? undefined : chapter === 2 ? 6 : 8,
+      })
+    }
+  }
+
+  fireworks(width: number, height: number, cell: number): void {
+    this.burst(width * 0.2, height * 0.25, cell, 1.4)
+    this.burst(width * 0.8, height * 0.3, cell, 1.4)
+    this.burst(width * 0.5, height * 0.15, cell, 1.8)
   }
 
   /**
@@ -210,7 +231,7 @@ export class Effects {
    * life は、この紙が消えるまでのおおよその秒数。
    * 呼ぶ側が「次の面に入ってから少しだけ残る」長さを渡す。
    */
-  confetti(width: number, height: number, cell: number, life: number): void {
+  confetti(width: number, height: number, cell: number, life: number, style: 'paper' | 'stars' = 'paper'): void {
     // 左右の下隅から斜め上へ打ち上げる
     for (const side of [0, 1]) {
       const originX = side === 0 ? 0 : width
@@ -232,10 +253,11 @@ export class Effects {
           angle: Math.random() * Math.PI,
           gravity: cell * 7,
           wobble: Math.random() * Math.PI * 2,
+          star: style === 'stars',
         })
       }
     }
-    this.rain(width, height, cell, 90, life)
+    this.rain(width, height, cell, 90, life, style)
     this.shake = Math.max(this.shake, cell * 0.3)
   }
 
@@ -243,7 +265,7 @@ export class Effects {
    * 上から紙が舞い落ちる。クリア演出の間、何度かに分けて呼ぶ。
    * life は消えるまでのおおよその秒数。
    */
-  rain(width: number, height: number, cell: number, count: number, life: number): void {
+  rain(width: number, height: number, cell: number, count: number, life: number, style: 'paper' | 'stars' = 'paper'): void {
     for (let i = 0; i < count; i++) {
       this.particles.push({
         x: Math.random() * width,
@@ -259,6 +281,7 @@ export class Effects {
         angle: Math.random() * Math.PI,
         gravity: cell * 1.6,
         wobble: Math.random() * Math.PI * 2,
+        star: style === 'stars',
       })
     }
   }
@@ -303,7 +326,18 @@ export class Effects {
       ctx.strokeStyle = `rgb(${r.color})`
       ctx.lineWidth = r.width
       ctx.beginPath()
-      ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2)
+      if (r.sides) {
+        for (let i = 0; i <= r.sides; i++) {
+          const angle = i / r.sides * Math.PI * 2 - Math.PI / 2
+          const x = r.x + Math.cos(angle) * r.radius
+          const y = r.y + Math.sin(angle) * r.radius
+          if (i === 0) ctx.moveTo(x, y)
+          else ctx.lineTo(x, y)
+        }
+        ctx.closePath()
+      } else {
+        ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2)
+      }
       ctx.stroke()
       ctx.restore()
     }
@@ -314,7 +348,20 @@ export class Effects {
       ctx.globalAlpha = alpha
       ctx.fillStyle = p.color
       ctx.translate(p.x, p.y)
-      if (p.streak) {
+      if (p.star) {
+        ctx.rotate(p.angle)
+        ctx.beginPath()
+        for (let i = 0; i < 10; i++) {
+          const angle = i * Math.PI / 5 - Math.PI / 2
+          const radius = p.size * (i % 2 === 0 ? 1 : 0.45)
+          const x = Math.cos(angle) * radius
+          const y = Math.sin(angle) * radius
+          if (i === 0) ctx.moveTo(x, y)
+          else ctx.lineTo(x, y)
+        }
+        ctx.closePath()
+        ctx.fill()
+      } else if (p.streak) {
         // 速さに比例して伸ばす。止まりかけると点に近づく
         const speed = Math.hypot(p.vx, p.vy)
         const length = Math.max(p.size * 2, speed * 0.035)
