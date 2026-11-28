@@ -43,6 +43,7 @@ export type RenderState = {
   streak: number
   /** あと 1 手で入る箱と穴の組。予告を出す */
   reaches: readonly Reach[]
+  boxColor: 'cyan' | 'mint'
 }
 
 export class Renderer {
@@ -398,7 +399,7 @@ export class Renderer {
         ctx.shadowColor = 'rgba(255, 209, 102, 0.8)'
         ctx.shadowBlur = cell * 0.35
       } else {
-        ctx.shadowColor = 'rgba(77, 216, 255, 0.7)'
+        ctx.shadowColor = state.boxColor === 'mint' ? 'rgba(116, 255, 196, 0.7)' : 'rgba(77, 216, 255, 0.7)'
         ctx.shadowBlur = cell * 0.28
       }
 
@@ -410,8 +411,8 @@ export class Renderer {
         gradient.addColorStop(0, '#ffe3a0')
         gradient.addColorStop(1, '#f0a93c')
       } else {
-        gradient.addColorStop(0, '#8ee9ff')
-        gradient.addColorStop(1, '#2a9fd6')
+        gradient.addColorStop(0, state.boxColor === 'mint' ? '#b4ffe2' : '#8ee9ff')
+        gradient.addColorStop(1, state.boxColor === 'mint' ? '#29b784' : '#2a9fd6')
       }
       ctx.fillStyle = gradient
       roundedRect(ctx, -size / 2, -size / 2, size, size, cell * 0.16)
