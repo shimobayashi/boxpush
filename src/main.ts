@@ -15,7 +15,7 @@ import { Effects } from './ui/effects.ts'
 import { Input } from './ui/input.ts'
 import type { Motion } from './ui/render.ts'
 import { Renderer } from './ui/render.ts'
-import { isUnlocked, loadProgress, saveProgress } from './ui/progress.ts'
+import { isUnlocked, loadProgress, REWARDS, saveProgress } from './ui/progress.ts'
 import type { Progress } from './ui/progress.ts'
 import './ui/style.css'
 
@@ -49,6 +49,15 @@ const canvas = must<HTMLCanvasElement>('#board')
 const levelLabel = must<HTMLElement>('#level-label')
 const moveLabel = must<HTMLElement>('#move-label')
 const remainingLabel = must<HTMLElement>('#remaining-label')
+const chapterLabel = must<HTMLElement>('#chapter-label')
+const chapterProgress = must<HTMLProgressElement>('#chapter-progress')
+const recordLabel = must<HTMLElement>('#record-label')
+const celebration = must<HTMLElement>('#celebration')
+const celebrationTitle = must<HTMLElement>('#celebration-title')
+const celebrationDetail = must<HTMLElement>('#celebration-detail')
+const boxColor = must<HTMLSelectElement>('#box-color')
+const confettiStyle = must<HTMLSelectElement>('#confetti-style')
+const finaleStyle = must<HTMLSelectElement>('#finale-style')
 const levelText = must<HTMLElement>('#level-text')
 const soundButton = must<HTMLButtonElement>('#sound-button')
 const undoButton = must<HTMLButtonElement>('#undo-button')
@@ -85,6 +94,7 @@ let reaches: Reach[] = []
 let reachSpawn = 0
 /** クリア時に手数を数え上げて見せるための、今表示している値 */
 let countedMoves = 0
+let musicLayers = 1
 
 function must<T extends Element>(selector: string): T {
   const element = document.querySelector<T>(selector)
@@ -106,6 +116,9 @@ function startLevel(index: number): void {
   pendingFit = null
   hitStop = 0
   reaches = []
+  celebration.hidden = true
+  celebrationDetail.textContent = ''
+  musicLayers = Math.min(3, 1 + Math.floor(progress.cleared.size / 2))
   // 紙吹雪はここで消さない。撒いた時点で寿命を決めてあるので、少し残ってから自然に消える
 
   progress = { ...progress, current: index }
@@ -124,6 +137,14 @@ function updateHud(): void {
   undoButton.disabled = game.moves === 0 || isBusy()
   resetButton.disabled = game.moves === 0 || isBusy()
   updateRemaining()
+  const chapterStart = Math.floor((game.level.index - 1) / 6) * 6
+  const chapterSize = Math.min(6, levels.length - chapterStart)
+  const count = [...progress.cleared].filter((index) => index > chapterStart && index <= chapterStart + chapterSize).length
+  chapterLabel.textContent = `第 ${Math.floor(chapterStart / 6) + 1} 章 · ${count} / ${chapterSize}`
+  chapterProgress.max = chapterSize
+  chapterProgress.value = count
+  const best = progress.bestMoves[game.level.index]
+  recordLabel.textContent = best === undefined ? '' : `自己最少 ${best} 手`
 }
 
 /** クリア演出を見せている最中か */
@@ -284,6 +305,7 @@ function fitBoxes(): Set<number> {
 }
 
 function onFit(fresh: number[]): void {
+  musicLayers = Math.max(musicLayers, Math.min(3, 1 + fitBoxes().size))
   justFit = new Set(fresh)
   justFitTimer = JUST_FIT_SECONDS
 
@@ -328,15 +350,39 @@ function onCleared(): void {
   const level = game.level
   const { cell } = renderer.boardOrigin(level.width, level.height)
   // 次の面に移るまでの時間に、少しだけ残るぶんを足したのがこの紙の寿命
-  effects.confetti(canvas.clientWidth, canvas.clientHeight, cell, CLEAR_SECONDS + CONFETTI_TAIL_SECONDS)
+  effects.confetti(canvas.clientWidth, canvas.clientHeight, cell, CLEAR_SECONDS + CONFETTI_TAIL_SECONDS, progress.appearance.confetti)
+  if (progress.appearance.finale === 'fireworks') {
+    effects.fireworks(canvas.clientWidth, canvas.clientHeight, cell)
+  }
   effects.whiteOut(0.6, 'gold')
-  sound.clear()
+  const chapter = level.index % 6 === 0 ? level.index / 6 : 0
+  sound.clear(chapter)
+  if (chapter > 0) {
+    effects.milestone(canvas.clientWidth, canvas.clientHeight, cell, chapter)
+    celebrationTitle.textContent = `第 ${chapter} 章クリア`
+    celebration.hidden = false
+  }
   vibrate(sound, [0, 40, 60, 80])
 
   const cleared = new Set(progress.cleared)
   cleared.add(level.index)
-  progress = { cleared, current: Math.min(level.index + 1, levels.length) }
+  const previousBest = progress.bestMoves[level.index]
+  const improvement = previousBest === undefined ? 0 : previousBest - game.moves
+  const unlocked = REWARDS.filter((reward) => progress.cleared.size < reward.count && cleared.size >= reward.count)
+  if (unlocked.length > 0 || improvement > 0) {
+    celebrationTitle.textContent = chapter > 0 ? `第 ${chapter} 章クリア` : improvement > 0 ? '自己記録更新' : '新しい演出を解放'
+    celebrationDetail.textContent = [
+      unlocked.length > 0 ? `${unlocked.map((reward) => reward.label).join('・')}を解放。面選択で選べます` : '',
+      improvement > 0 ? `前より ${improvement} 手少なく解けた` : '',
+    ].filter(Boolean).join(' / ')
+    celebration.hidden = false
+  }
+  progress = {
+    ...progress, cleared, current: Math.min(level.index + 1, levels.length),
+    bestMoves: { ...progress.bestMoves, [level.index]: Math.min(previousBest ?? Infinity, game.moves) },
+  }
   saveProgress(progress)
+  updateHud()
 
   streak++
   countedMoves = 0
@@ -423,12 +469,31 @@ closeSelect.addEventListener('click', () => {
   levelSelect.hidden = true
 })
 
+function updateMusic(): void {
+  sound.updateMusic(
+    levelSelect.hidden && !document.hidden && !isClearing(),
+    musicLayers,
+    Math.floor((game.level.index - 1) / 6),
+    pendingFit !== null || hitStop > 0,
+  )
+}
+
+document.addEventListener('visibilitychange', updateMusic)
+
 function openLevelSelect(): void {
+  for (const [select, key] of [[boxColor, 'box'], [confettiStyle, 'confetti'], [finaleStyle, 'finale']] as const) {
+    select.value = progress.appearance[key]
+    const reward = REWARDS.find((item) => item.key === key)!
+    const option = select.querySelector<HTMLOptionElement>(`option[value="${reward.value}"]`)!
+    option.disabled = progress.cleared.size < reward.count
+  }
   levelGrid.replaceChildren()
   for (const level of levels) {
     const button = document.createElement('button')
     button.type = 'button'
     button.textContent = String(level.index)
+    const best = progress.bestMoves[level.index]
+    if (best !== undefined) button.title = `自己最少 ${best} 手`
     const unlocked = isUnlocked(progress, level.index)
     button.disabled = !unlocked
     if (progress.cleared.has(level.index)) button.classList.add('cleared')
@@ -445,10 +510,20 @@ function openLevelSelect(): void {
   levelSelect.hidden = false
 }
 
+for (const [select, key] of [[boxColor, 'box'], [confettiStyle, 'confetti'], [finaleStyle, 'finale']] as const) {
+  select.addEventListener('change', () => {
+    const option = select.selectedOptions[0]
+    if (!option || option.disabled) return
+    progress = { ...progress, appearance: { ...progress.appearance, [key]: select.value } }
+    saveProgress(progress)
+  })
+}
+
 let lastTime = performance.now()
 function frame(now: number): void {
   const dt = Math.min(0.05, (now - lastTime) / 1000)
   lastTime = now
+  updateMusic()
 
   // 入力を受けるかを決めるのはここ 1 か所。止めたい場面が増えても足す場所は増えない
   input.setAccepting(!isBusy())
@@ -537,7 +612,7 @@ function frame(now: number): void {
       if (before > at && clearTimer <= at) {
         const { cell } = renderer.boardOrigin(game.level.width, game.level.height)
         // 遅く撒いた紙ほど短命にして、どの波も次の面で同じころに消え切るようにする
-        effects.rain(canvas.clientWidth, canvas.clientHeight, cell, 70, at + CONFETTI_TAIL_SECONDS)
+        effects.rain(canvas.clientWidth, canvas.clientHeight, cell, 70, at + CONFETTI_TAIL_SECONDS, progress.appearance.confetti)
       }
     }
 
@@ -568,6 +643,7 @@ function draw(dt: number): void {
       trail,
       streak,
       reaches,
+      boxColor: progress.appearance.box,
     },
     effects,
     dt,
@@ -584,6 +660,7 @@ window.addEventListener('resize', handleResize)
 window.addEventListener('orientationchange', handleResize)
 
 soundButton.textContent = sound.isEnabled ? '🔊' : '🔇'
+soundButton.setAttribute('aria-label', sound.isEnabled ? '音を止める' : '音を出す')
 startLevel(progress.current)
 handleResize()
 requestAnimationFrame(frame)
